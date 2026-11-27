@@ -2,7 +2,7 @@
 import { useTranslation } from "@/shared/i18n/useTranslation";
 
 import { AuthError, resendOtp, verifyOtp } from "@/features/auth/api/authApi";
-import type { OtpPurpose } from "@/features/auth/types/auth";
+import type { OtpPurpose, OtpVerificationResult } from "@/features/auth/types/auth";
 import { PopupMessage } from "@/shared/components/feedback/Popup";
 import { AppButton } from "@/shared/components/ui/AppButton";
 import { AppInput } from "@/shared/components/ui/FormFields";
@@ -14,7 +14,7 @@ const OTP_LENGTH = 6;
 interface OtpVerificationFormProps {
   email: string;
   purpose: OtpPurpose;
-  onVerified: () => void;
+  onVerified: (result: OtpVerificationResult) => void;
   onChangeEmail?: () => void;
 }
 
@@ -49,8 +49,8 @@ export function OtpVerificationForm({
     setMessage("");
     setIsVerifying(true);
     try {
-      await verifyOtp(email, otpCode, purpose);
-      onVerified();
+      const result = await verifyOtp(email, otpCode, purpose);
+      onVerified(result);
     } catch (submitError) {
       setError(errorMessage(submitError, "Kode OTP gagal diverifikasi."));
     } finally {

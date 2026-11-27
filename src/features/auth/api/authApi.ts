@@ -35,10 +35,28 @@ interface BackendLoginData {
 }
 
 export class AuthError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Kode error stabil dari backend (mis. OTP_COOLDOWN, RESET_TOKEN_INVALID), bila ada. */
+    public readonly code?: string,
+  ) {
     super(message);
     this.name = "AuthError";
   }
+}
+
+const TOO_MANY_REQUESTS_MESSAGE =
+  "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi.";
+
+function errorCode(error: ApiError): string | undefined {
+  return (error.payload as { code?: string } | null | undefined)?.code;
+}
+
+/** Terjemahan ApiError umum (429, kode backend) menjadi AuthError yang membawa kodenya. */
+function toAuthError(error: ApiError): AuthError {
+  const code = errorCode(error);
+  if (error.status === 429 && !code) return new AuthError(TOO_MANY_REQUESTS_MESSAGE);
+  return new AuthError(error.message, code);
 }
 
 export class EmailVerificationRequiredError extends AuthError {
@@ -49,13 +67,14 @@ export class EmailVerificationRequiredError extends AuthError {
 }
 
 export async function login(credentials: LoginCredentials): Promise<AuthSession> {
+  const email = credentials.email.trim().toLowerCase();
   try {
     const cipherText = await encryptText(credentials.password);
 
     const loginResponse = await apiRequest<ApiResponse<BackendLoginData>>(API_ROUTES.auth.login, {
       method: "POST",
       body: JSON.stringify({
-        email: credentials.email.trim().toLowerCase(),
+        email,
         password: cipherText,
       }),
     });
@@ -83,8 +102,12 @@ export async function login(credentials: LoginCredentials): Promise<AuthSession>
   } catch (error) {
     if (error instanceof AuthError) throw error;
     if (error instanceof ApiError) {
+      const code = errorCode(error);
+      // Backend menolak login yang email-nya belum diverifikasi (403) setelah password terbukti benar.
+      if (code === "EMAIL_NOT_VERIFIED") throw new EmailVerificationRequiredError(email);
+      if (code === "ACCOUNT_INACTIVE") throw new AuthError(error.message, code);
       if (error.status === 401) throw new AuthError("Email atau password tidak sesuai.");
-      throw new AuthError(error.message);
+      throw toAuthError(error);
     }
     throw new AuthError("Login gagal. Silakan coba kembali.");
   }
@@ -149,7 +172,7 @@ export async function changePassword(data: ChangePasswordData): Promise<ChangePa
       {
         method: "POST",
         body: JSON.stringify({
-          email: normalizeEmail(data.email),
+          resetToken: data.resetToken,
           newPassword: cipherText,
           confirmNewPassword: cipherText,
         }),
@@ -258,7 +281,7 @@ async function runAuthRequest<T>(fallbackMessage: string, request: () => Promise
     return await request();
   } catch (error) {
     if (error instanceof AuthError) throw error;
-    if (error instanceof ApiError) throw new AuthError(error.message);
+    if (error instanceof ApiError) throw toAuthError(error);
     throw new AuthError(fallbackMessage);
   }
 }

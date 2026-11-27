@@ -179,7 +179,12 @@ test("password reset advances only after OTP verification and sends matching enc
       purpose: "forgot_password",
       otpCode: "123456",
     });
-    await json(route, { verified: true, purpose: "forgot_password", email: "test@example.com" });
+    await json(route, {
+      verified: true,
+      purpose: "forgot_password",
+      email: "test@example.com",
+      resetToken: "fixture-reset-token",
+    });
   });
   await page.route("**/backend-api/cryptography/encrypt", (route) =>
     json(route, { cipherText: "fixture-cipher" }),
@@ -187,7 +192,7 @@ test("password reset advances only after OTP verification and sends matching enc
   let changes = 0;
   await page.route("**/backend-api/auth/change-password", async (route) => {
     expect(route.request().postDataJSON()).toEqual({
-      email: "test@example.com",
+      resetToken: "fixture-reset-token",
       newPassword: "fixture-cipher",
       confirmNewPassword: "fixture-cipher",
     });

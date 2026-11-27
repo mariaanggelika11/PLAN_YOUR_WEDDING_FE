@@ -80,6 +80,10 @@ export function createApi(options: ApiOptions) {
           "TERMS_ACCEPTANCE_REQUIRED",
           "EMAIL_NOT_VERIFIED",
           "ORDER_STATE_CONFLICT",
+          "ACCOUNT_INACTIVE",
+          "OTP_COOLDOWN",
+          "OTP_QUOTA_EXCEEDED",
+          "RESET_TOKEN_INVALID",
         ];
         const code = result?.code ?? result?.errorCode;
         throw new ApiError(
@@ -92,7 +96,9 @@ export function createApi(options: ApiOptions) {
                 ? "FORBIDDEN"
                 : response.status === 409
                   ? "CONFLICT"
-                  : "REQUEST_FAILED",
+                  : response.status === 429
+                    ? "RATE_LIMITED"
+                    : "REQUEST_FAILED",
         );
       }
       if (response.status === 204) return undefined as T;

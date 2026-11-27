@@ -19,6 +19,8 @@ export function ForgotPasswordForm() {
   const { translateText } = useTranslation();
   const [step, setStep] = useState<ResetStep>("email");
   const [email, setEmail] = useState("");
+  // Bukti sesi reset dari verifyOtp (forgot_password); backend butuh ini di change-password, bukan sekadar email.
+  const [resetToken, setResetToken] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -54,9 +56,15 @@ export function ForgotPasswordForm() {
     setError("");
     setIsLoading(true);
     try {
-      await changePassword({ email, newPassword, confirmNewPassword });
+      await changePassword({ resetToken, newPassword, confirmNewPassword });
+      setResetToken("");
       setStep("success");
     } catch (changeError) {
+      // Sesi reset kedaluwarsa / sudah dipakai: ulangi dari awal (OTP baru).
+      if (changeError instanceof AuthError && changeError.code === "RESET_TOKEN_INVALID") {
+        setResetToken("");
+        setStep("email");
+      }
       setError(errorMessage(changeError, "Password gagal diubah."));
     } finally {
       setIsLoading(false);
@@ -72,7 +80,16 @@ export function ForgotPasswordForm() {
           setError("");
           setStep("email");
         }}
-        onVerified={() => setStep("password")}
+        onVerified={(result) => {
+          if (!result.resetToken) {
+            setError("Sesi reset password tidak diterima. Silakan ulangi verifikasi OTP.");
+            setStep("email");
+            return;
+          }
+          setResetToken(result.resetToken);
+          setError("");
+          setStep("password");
+        }}
       />
     );
   }

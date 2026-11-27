@@ -42,6 +42,8 @@ export function AuthScreen({
   const [termsError, setTermsError] = useState<unknown>(null);
   const [termsAttempt, setTermsAttempt] = useState(0);
   const [notice, setNotice] = useState("");
+  // Bukti sesi reset dari verify-otp (forgot_password); change-password butuh ini, bukan email.
+  const [resetToken, setResetToken] = useState("");
   const update = (key: string, value: string) =>
     setValues((current) => ({ ...current, [key]: value }));
   useEffect(() => {
@@ -120,15 +122,25 @@ export function AuthScreen({
         try {
           await authenticate(await signIn(api, values.email, values.password), remember);
         } catch (error) {
-          if (error instanceof ApiError && error.status === 401)
+          if (
+            error instanceof ApiError &&
+            error.status === 401 &&
+            error.code !== "ACCOUNT_INACTIVE"
+          )
             throw new Error("CREDENTIALS_INVALID");
           if (error instanceof Error && error.message === "EMAIL_NOT_VERIFIED") {
-            const result = await api<{ sent: boolean }>(
-              "/auth/resend-otp",
-              jsonBody({ email: values.email.trim().toLowerCase(), purpose: "register" }),
-              false,
-            );
-            if (!result.sent) throw new Error("REQUEST_FAILED");
+            try {
+              const result = await api<{ sent: boolean }>(
+                "/auth/resend-otp",
+                jsonBody({ email: values.email.trim().toLowerCase(), purpose: "register" }),
+                false,
+              );
+              if (!result.sent) throw new Error("REQUEST_FAILED");
+            } catch (resendError) {
+              // Kode baru saja dikirim (cooldown 60 detik): tetap lanjut ke input kode yang sudah ada.
+              if (!(resendError instanceof ApiError && resendError.code === "OTP_COOLDOWN"))
+                throw resendError;
+            }
             setPurpose("register");
             setFlow("verify");
             setNotice("A verification code has been sent to your email.");
@@ -154,7 +166,7 @@ export function AuthScreen({
         setFlow("verify");
         setNotice("A verification code has been sent to your email.");
       } else if (flow === "verify") {
-        const result = await api<{ verified: boolean }>(
+        const result = await api<{ verified: boolean; resetToken?: string }>(
           "/auth/verify-otp",
           jsonBody({
             email: values.email.trim().toLowerCase(),
@@ -164,6 +176,10 @@ export function AuthScreen({
           false,
         );
         if (!result.verified) throw new Error("REQUEST_FAILED");
+        if (purpose === "forgot_password") {
+          if (!result.resetToken) throw new Error("REQUEST_FAILED");
+          setResetToken(result.resetToken);
+        }
         setValues({ email: values.email });
         setFlow(purpose === "forgot_password" ? "newPassword" : "login");
         setNotice(purpose === "register" ? "Email verified. Please sign in." : "");
@@ -171,16 +187,27 @@ export function AuthScreen({
         if (!passwordPattern.test(values.password)) throw new Error("PASSWORD_INVALID");
         if (values.password !== values.confirmPassword) throw new Error("PASSWORD_MISMATCH");
         const password = await encryptPassword(api, values.password);
-        const result = await api<{ changed: boolean }>(
-          "/auth/change-password",
-          jsonBody({
-            email: values.email.trim().toLowerCase(),
-            newPassword: password,
-            confirmNewPassword: password,
-          }),
-          false,
-        );
+        let result: { changed: boolean };
+        try {
+          result = await api<{ changed: boolean }>(
+            "/auth/change-password",
+            jsonBody({
+              resetToken,
+              newPassword: password,
+              confirmNewPassword: password,
+            }),
+            false,
+          );
+        } catch (changeError) {
+          // Sesi reset kedaluwarsa / sudah dipakai: kembali ke awal untuk meminta OTP baru.
+          if (changeError instanceof ApiError && changeError.code === "RESET_TOKEN_INVALID") {
+            setResetToken("");
+            setFlow("reset");
+          }
+          throw changeError;
+        }
         if (!result.changed) throw new Error("REQUEST_FAILED");
+        setResetToken("");
         setValues({ email: values.email });
         setFlow("login");
         setNotice("Password changed. Please sign in.");

@@ -26,10 +26,13 @@ export interface OtpVerificationResult {
   email: string;
   purpose: OtpPurpose;
   verified: boolean;
+  /** Hanya ada untuk purpose forgot_password: bukti sesi reset, wajib dikirim ke change-password. */
+  resetToken?: string;
 }
 
 export interface ChangePasswordData {
-  email: string;
+  /** resetToken dari verifyOtp (forgot_password); backend mengambil user dari token ini. */
+  resetToken: string;
   newPassword: string;
   confirmNewPassword: string;
 }

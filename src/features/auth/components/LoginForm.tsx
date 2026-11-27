@@ -48,6 +48,12 @@ export function LoginForm() {
           setUnverifiedEmail(submitError.email);
           setError("");
         } catch (resendError) {
+          // Kode OTP baru saja dikirim (cooldown 60 detik): tetap arahkan ke input kode yang sudah ada.
+          if (resendError instanceof AuthError && resendError.code === "OTP_COOLDOWN") {
+            setUnverifiedEmail(submitError.email);
+            setError("");
+            return;
+          }
           setError(
             resendError instanceof AuthError
               ? resendError.message
